@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Artwork from https://instinct.com/redesign/stickman.webp, converted to PNG for Android. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:filter="true"
+    android:src="@drawable/instinct_brand_mark" />

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Instinct Bubble (demo)</string>
+
+    <!-- Setup screen -->
+    <string name="main_title">Instinct, on every screen</string>
+    <string name="main_subtitle">Tap the bubble to type. Hold it to talk. Works over WhatsApp, Chrome, anything.</string>
+    <string name="step_mic">Microphone (for voice notes)</string>
+    <string name="step_overlay">Display over other apps (for the bubble)</string>
+    <string name="step_notif">Notifications (shows the on/off switch)</string>
+    <string name="btn_grant">Grant</string>
+    <string name="btn_granted">Done</string>
+    <string name="start_bubble">Start bubble</string>
+    <string name="stop_bubble">Stop bubble</string>
+    <string name="section_connection">Connection to Instinct</string>
+    <string name="switch_mock">Use mock replies (demo mode, no server needed)</string>
+    <string name="label_base_url">Base URL</string>
+    <string name="label_api_key">API key</string>
+    <string name="label_user_id">User ID</string>
+    <string name="hint_api_key">paste key here when you have one</string>
+    <string name="btn_battery">Battery settings</string>
+    <string name="battery_tip">If the bubble vanishes after a while, set this app to \"Unrestricted\" battery use. Many phones kill background apps.</string>
+    <string name="running_hint">Bubble is on. Open any app to see the floating Instinct button.</string>
+    <string name="not_ready_hint">Grant the first two permissions, then start the bubble.</string>
+    <string name="ready_hint">Ready. Tap Start bubble.</string>
+
+    <!-- Overlay -->
+    <string name="cd_bubble">Instinct bubble</string>
+    <string name="cd_close_chat">Close chat</string>
+    <string name="cd_expand_chat">Expand chat</string>
+    <string name="cd_collapse_chat">Collapse chat</string>
+    <string name="cd_send">Send</string>
+    <string name="panel_title">Instinct</string>
+    <string name="panel_input_hint">Message Instinct…</string>
+    <string name="panel_empty">Type below, or close this and hold the bubble to send a voice note.</string>
+    <string name="panel_typing">Instinct is typing…</string>
+    <string name="status_demo">Demo mode · mock replies</string>
+    <string name="status_live">Live · %1$s</string>
+    <string name="voice_note_label">Voice note · %1$s</string>
+    <string name="err_prefix">Couldn\'t reach Instinct: %1$s</string>
+    <string name="hint_release_send">Release to send · drag away to cancel</string>
+    <string name="hint_release_cancel">Release to cancel</string>
+
+    <!-- Toasts -->
+    <string name="toast_need_mic">Open the Instinct Bubble app and grant the microphone permission.</string>
+    <string name="toast_mic_busy">Couldn\'t start recording. Is another app using the mic?</string>
+    <string name="toast_cancelled">Voice note cancelled</string>
+    <string name="toast_hold_longer">Hold a little longer to record</string>
+    <string name="toast_record_failed">Recording failed</string>
+
+    <!-- Notification -->
+    <string name="notif_title">Instinct bubble is on</string>
+    <string name="notif_text">Tap the bubble to type, hold it to talk</string>
+    <string name="notif_action_off">Turn off</string>
+    <string name="notif_channel">Instinct bubble</string>
+</resources>

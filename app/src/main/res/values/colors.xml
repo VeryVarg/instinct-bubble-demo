@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink">#14161C</color>
+    <color name="accent">#7C5CFF</color>
+    <color name="bubble_surface">#F6F4EF</color>
+    <color name="bubble_border">#827F76</color>
+    <color name="bubble_recording_surface">#B52232</color>
+    <color name="rec_red">#E5484D</color>
+    <color name="cancel_gray">#6B7280</color>
+    <color name="ok_green">#2F9E6B</color>
+    <color name="text_primary">#14161C</color>
+    <color name="text_secondary">#6B7280</color>
+    <color name="msg_bot_bg">#F1F2F6</color>
+    <color name="input_bg">#F1F2F6</color>
+    <color name="scrim">#66000000</color>
+    <color name="hint_bg">#E614161C</color>
+    <color name="white">#FFFFFF</color>
+</resources>
