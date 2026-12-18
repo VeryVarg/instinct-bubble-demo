@@ -11,6 +11,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -40,16 +41,32 @@ class HttpInstinctClient(private val config: InstinctConfig) : InstinctClient {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    override fun sendText(text: String, callback: (Result<InstinctReply>) -> Unit) {
+    override fun sendText(
+        text: String,
+        history: List<InstinctTurn>,
+        callback: (Result<InstinctReply>) -> Unit
+    ) {
         val json = JSONObject()
             .put("user_id", config.userId)
             .put("message", text)
-            .toString()
-        val body = json.toRequestBody("application/json; charset=utf-8".toMediaType())
+        if (config.usesOpenAiRelay) {
+            json.put("history", JSONArray().apply {
+                for (turn in history) {
+                    put(JSONObject()
+                        .put("role", if (turn.fromUser) "user" else "assistant")
+                        .put("content", turn.text))
+                }
+            })
+        }
+        val body = json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         execute(InstinctDefaults.TEXT_PATH, callback) { it.post(body) }
     }
 
     override fun sendVoice(file: File, durationMs: Long, callback: (Result<InstinctReply>) -> Unit) {
+        if (config.usesOpenAiRelay) {
+            MockInstinctClient().sendVoice(file, durationMs, callback)
+            return
+        }
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("user_id", config.userId)
@@ -66,7 +83,7 @@ class HttpInstinctClient(private val config: InstinctConfig) : InstinctClient {
     ) {
         val request: Request = try {
             val builder = Request.Builder().url(config.baseUrl.trim().trimEnd('/') + path)
-            if (config.apiKey.isNotBlank()) {
+            if (!config.usesOpenAiRelay && config.apiKey.isNotBlank()) {
                 builder.header("Authorization", "Bearer ${config.apiKey.trim()}")
             }
             configure(builder).build()
@@ -78,16 +95,27 @@ class HttpInstinctClient(private val config: InstinctConfig) : InstinctClient {
 
         http.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                main.post { callback(Result.failure(e)) }
+                val error = if (config.usesOpenAiRelay) {
+                    IOException("Start the local OpenAI relay on your Mac and try again", e)
+                } else {
+                    e
+                }
+                main.post { callback(Result.failure(error)) }
             }
 
             override fun onResponse(call: Call, response: Response) {
-                val result: Result<InstinctReply> = response.use { r ->
-                    val bodyText = r.body?.string().orEmpty()
-                    if (r.isSuccessful) {
-                        Result.success(InstinctReply(parseReply(bodyText)))
-                    } else {
-                        Result.failure<InstinctReply>(IOException("HTTP ${r.code} ${bodyText.take(120)}".trim()))
+                val result = runCatching {
+                    response.use { r ->
+                        val bodyText = r.body?.string().orEmpty()
+                        if (!r.isSuccessful) {
+                            val detail = if (config.usesOpenAiRelay) {
+                                JSONObject(bodyText).optString("error").takeIf { it.isNotBlank() }
+                            } else {
+                                null
+                            }
+                            throw IOException(detail ?: "HTTP ${r.code} ${bodyText.take(120)}".trim())
+                        }
+                        InstinctReply(parseReply(bodyText))
                     }
                 }
                 main.post { callback(result) }

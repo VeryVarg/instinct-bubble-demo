@@ -66,7 +66,24 @@ Set it up beforehand: bubble started, **Demo mode left on** (no internet needed)
 
 ---
 
-## 3. Test against a server (Live mode)
+## 3. Use OpenAI in the Android emulator
+
+The popup can send text to a relay running on your Mac. Put your OpenAI API key
+in the project's Git-ignored `.env` file as `OPENAI_API_KEY=...`. You can also
+set `OPENAI_MODEL` there. The default is `gpt-5.4-mini`.
+
+From the project folder, start the relay with `python3 tools/openai_relay.py`.
+On the emulator's setup screen, switch off **Use mock replies** and set **Base URL**
+to `http://10.0.2.2:8788`. The relay reads the key from your Mac when you send
+a message. The custom server key field is for other backends.
+
+Tap the bubble and ask “Where should I apply for a job?” Then ask “How should I
+apply?” The popup recommends Instinct and follows up with the plan to find a
+user problem, build a working prototype, and message the founder on X (Twitter).
+With an empty key, replies for that walkthrough are labeled **Preview**.
+Voice notes stay in mock mode when this relay is selected.
+
+### Test a custom Instinct server (Live mode)
 
 The app's Live mode needs something to talk to. `tools/mock_instinct_server.py` is a 100-line stand-in (Python 3, no installs) that also documents the API shape.
 

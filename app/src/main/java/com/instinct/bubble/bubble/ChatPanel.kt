@@ -46,30 +46,30 @@ class ChatPanel(
         if (sheet != null) return
 
         val view = LayoutInflater.from(context).inflate(R.layout.overlay_panel, null) as PanelRoot
-        val opening = Sheet(view)
+        val config = InstinctConfig.load(context)
+        val opening = Sheet(view, config.usesOpenAiRelay)
         view.onBack = ::hide
         view.findViewById<View>(R.id.scrim).apply {
             setOnClickListener { hide() }
             isFocusable = false
         }
         view.findViewById<View>(R.id.close).setOnClickListener { hide() }
-        view.findViewById<View>(R.id.send).setOnClickListener { submit(opening.input) }
+        opening.send.setOnClickListener { submit(opening) }
         opening.expand.setOnClickListener { opening.toggleExpanded() }
         opening.input.apply {
             setText(draft)
             setSelection(length())
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId != EditorInfo.IME_ACTION_SEND) return@setOnEditorActionListener false
-                submit(this)
+                submit(opening)
                 true
             }
         }
 
-        val config = InstinctConfig.load(context)
-        opening.status.text = if (config.useMock) {
-            context.getString(R.string.status_demo)
-        } else {
-            context.getString(R.string.status_live, Uri.parse(config.baseUrl).host ?: config.baseUrl)
+        opening.status.text = when {
+            config.useMock -> context.getString(R.string.status_demo)
+            config.usesOpenAiRelay -> context.getString(R.string.status_openai_relay)
+            else -> context.getString(R.string.status_live, Uri.parse(config.baseUrl).host ?: config.baseUrl)
         }
 
         val params = WindowManager.LayoutParams(
@@ -138,15 +138,18 @@ class ChatPanel(
         onClosed()
     }
 
-    private fun submit(input: EditText) {
-        val text = input.text.toString().trim()
-        if (closing || text.isEmpty()) return
-        input.setText("")
+    private fun submit(open: Sheet) {
+        if (closing || !open.send.isEnabled) return
+        val text = open.input.text.toString().trim()
+        if (text.isEmpty()) return
+        open.input.setText("")
         onSend(text)
     }
 
     private fun render(open: Sheet) {
         val box = open.messages
+        open.send.isEnabled = !open.useOpenAiRelay || !ChatStore.typing
+        open.send.alpha = if (open.send.isEnabled) 1f else 0.5f
         box.removeAllViews()
 
         if (ChatStore.messages.isEmpty() && !ChatStore.typing) {
@@ -166,8 +169,9 @@ class ChatPanel(
         open.scroll.doOnPreDraw { open.scroll.scrollTo(0, box.height) }
     }
 
-    private inner class Sheet(val root: PanelRoot) {
+    private inner class Sheet(val root: PanelRoot, val useOpenAiRelay: Boolean) {
         val input: EditText = root.findViewById(R.id.input)
+        val send: ImageButton = root.findViewById(R.id.send)
         val scroll: ScrollView = root.findViewById(R.id.scroll)
         val messages: LinearLayout = root.findViewById(R.id.messages)
         val status: TextView = root.findViewById(R.id.status)

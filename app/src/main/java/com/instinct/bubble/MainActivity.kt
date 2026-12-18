@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import com.instinct.bubble.bubble.BubbleService
 import com.instinct.bubble.instinct.InstinctConfig
+import com.instinct.bubble.instinct.InstinctDefaults
 
 /**
  * Setup screen: grant the three permissions, start/stop the bubble, and point the demo at Instinct.
@@ -97,7 +98,10 @@ class MainActivity : AppCompatActivity() {
             saveConfig()
             updateFieldsEnabled()
         }
-        etUrl.doAfterTextChanged { saveConfig() }
+        etUrl.doAfterTextChanged {
+            saveConfig()
+            updateFieldsEnabled()
+        }
         etKey.doAfterTextChanged { saveConfig() }
         etUser.doAfterTextChanged { saveConfig() }
     }
@@ -121,9 +125,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateFieldsEnabled() {
         val live = !switchMock.isChecked
+        val localRelay = InstinctDefaults.isOpenAiRelay(etUrl.text.toString())
         etUrl.isEnabled = live
-        etKey.isEnabled = live
-        etUser.isEnabled = live
+        etKey.isEnabled = live && !localRelay
+        etKey.setHint(if (localRelay) R.string.hint_openai_env else R.string.hint_api_key)
+        etUser.isEnabled = live && !localRelay
     }
 
     private fun hasMic() =

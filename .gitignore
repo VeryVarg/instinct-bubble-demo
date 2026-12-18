@@ -7,3 +7,5 @@ build/
 app/build/
 .DS_Store
 tools/received/
+/.env
+__pycache__/

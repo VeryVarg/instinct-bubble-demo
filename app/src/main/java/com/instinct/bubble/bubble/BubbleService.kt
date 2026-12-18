@@ -53,6 +53,7 @@ import com.instinct.bubble.chat.ChatStore
 import com.instinct.bubble.instinct.InstinctClients
 import com.instinct.bubble.instinct.InstinctConfig
 import com.instinct.bubble.instinct.InstinctReply
+import com.instinct.bubble.instinct.InstinctTurn
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -565,9 +566,12 @@ class BubbleService : Service() {
     }
 
     private fun sendText(text: String) {
+        val history = ChatStore.messages.takeLast(12)
+            .filter { it.voiceMs == 0L && !it.isError && it.text.isNotBlank() }
+            .map { InstinctTurn(fromUser = it.fromUser, text = it.text.take(4000)) }
         ChatStore.add(ChatStore.Message(fromUser = true, text = text))
         ChatStore.requestStarted()
-        InstinctClients.create(this).sendText(text) { result -> handleReply(result) }
+        InstinctClients.create(this).sendText(text, history) { result -> handleReply(result) }
     }
 
     private fun sendVoice(rec: Recording) {

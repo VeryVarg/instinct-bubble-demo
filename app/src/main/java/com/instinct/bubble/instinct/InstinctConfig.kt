@@ -10,8 +10,10 @@ import android.content.SharedPreferences
  * so you can demo against a real server without rebuilding the app.
  */
 object InstinctDefaults {
-    /** TODO: replace with Instinct's API host. */
-    const val BASE_URL = "https://YOUR-INSTINCT-HOST"
+    const val OPENAI_RELAY_URL = "http://10.0.2.2:8788"
+    const val BASE_URL = OPENAI_RELAY_URL
+
+    fun isOpenAiRelay(url: String): Boolean = url.trim().trimEnd('/') == OPENAI_RELAY_URL
 
     /** TODO: leave empty until you have a key. Sent as "Authorization: Bearer <key>" when not blank. */
     const val API_KEY = ""
@@ -30,21 +32,29 @@ data class InstinctConfig(
     val apiKey: String,
     val userId: String
 ) {
+    val usesOpenAiRelay: Boolean get() = !useMock && InstinctDefaults.isOpenAiRelay(baseUrl)
+
     companion object {
         private const val PREFS = "instinct_demo"
         private const val K_MOCK = "use_mock"
         private const val K_URL = "base_url"
         private const val K_KEY = "api_key"
         private const val K_USER = "user_id"
+        private const val LEGACY_PLACEHOLDER_URL = "https://YOUR-INSTINCT-HOST"
 
         fun prefs(context: Context): SharedPreferences =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
         fun load(context: Context): InstinctConfig {
             val p = prefs(context)
+            val savedUrl = p.getString(K_URL, null)
             return InstinctConfig(
                 useMock = p.getBoolean(K_MOCK, true), // demo mode by default: works with no server
-                baseUrl = p.getString(K_URL, null) ?: InstinctDefaults.BASE_URL,
+                baseUrl = if (savedUrl == null || savedUrl == LEGACY_PLACEHOLDER_URL) {
+                    InstinctDefaults.BASE_URL
+                } else {
+                    savedUrl
+                },
                 apiKey = p.getString(K_KEY, null) ?: InstinctDefaults.API_KEY,
                 userId = p.getString(K_USER, null) ?: InstinctDefaults.USER_ID
             )

@@ -12,7 +12,11 @@ class MockInstinctClient : InstinctClient {
 
     private val main = Handler(Looper.getMainLooper())
 
-    override fun sendText(text: String, callback: (Result<InstinctReply>) -> Unit) {
+    override fun sendText(
+        text: String,
+        history: List<InstinctTurn>,
+        callback: (Result<InstinctReply>) -> Unit
+    ) {
         val reply = nextTextReply(text)
         main.postDelayed({ callback(Result.success(InstinctReply(reply))) }, 900L)
     }

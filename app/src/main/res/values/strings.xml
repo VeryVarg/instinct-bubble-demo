@@ -15,9 +15,10 @@
     <string name="section_connection">Connection to Instinct</string>
     <string name="switch_mock">Use mock replies (demo mode, no server needed)</string>
     <string name="label_base_url">Base URL</string>
-    <string name="label_api_key">API key</string>
+    <string name="label_api_key">Custom server key</string>
     <string name="label_user_id">User ID</string>
-    <string name="hint_api_key">paste key here when you have one</string>
+    <string name="hint_api_key">Optional key for your custom server</string>
+    <string name="hint_openai_env">OpenAI key comes from .env on your Mac</string>
     <string name="btn_battery">Battery settings</string>
     <string name="battery_tip">If the bubble vanishes after a while, set this app to \"Unrestricted\" battery use. Many phones kill background apps.</string>
     <string name="running_hint">Bubble is on. Open any app to see the floating Instinct button.</string>
@@ -35,6 +36,7 @@
     <string name="panel_empty">Type below, or close this and hold the bubble to send a voice note.</string>
     <string name="panel_typing">Instinct is typing…</string>
     <string name="status_demo">Demo mode · mock replies</string>
+    <string name="status_openai_relay">OpenAI relay · text chat</string>
     <string name="status_live">Live · %1$s</string>
     <string name="voice_note_label">Voice note · %1$s</string>
     <string name="err_prefix">Couldn\'t reach Instinct: %1$s</string>
