@@ -13,8 +13,8 @@ android {
         minSdk = 30
         // 34 on purpose: keeps activity behaviour simple for a demo. Instinct's team will already target higher.
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1-demo"
+        versionCode = 3
+        versionName = "0.2.1-demo"
     }
 
     buildTypes {

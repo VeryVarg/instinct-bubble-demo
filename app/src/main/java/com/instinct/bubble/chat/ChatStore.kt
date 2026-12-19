@@ -32,6 +32,11 @@ object ChatStore {
         onChanged?.invoke()
     }
 
+    fun clear() {
+        messages.clear()
+        onChanged?.invoke()
+    }
+
     fun requestStarted() {
         pending++
         onChanged?.invoke()

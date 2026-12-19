@@ -107,6 +107,20 @@
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
+        <Button
+            android:id="@+id/btnPinchSettings"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/pinch_setup"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/contextDrop"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/context_drop_or_pick" />
+
         <!-- Connection settings -->
         <TextView
             android:layout_width="wrap_content"
@@ -117,16 +131,14 @@
             android:textSize="18sp"
             android:textStyle="bold" />
 
-        <Switch
+        <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/switchMock"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/switch_mock"
             android:textColor="@color/text_primary"
-            android:textSize="15sp"
-            tools:ignore="UseSwitchCompatOrMaterialXml"
-            xmlns:tools="http://schemas.android.com/tools" />
+            android:textSize="15sp" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -176,6 +188,13 @@
             android:autofillHints="username"
             android:inputType="textNoSuggestions"
             android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/clearSession"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/context_clear_session" />
 
         <!-- Battery -->
         <TextView

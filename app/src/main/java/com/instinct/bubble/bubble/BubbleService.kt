@@ -1,6 +1,5 @@
 package com.instinct.bubble.bubble
 
-import android.Manifest
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
@@ -13,7 +12,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Color
@@ -45,11 +43,14 @@ import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.PathParser
 import com.instinct.bubble.MainActivity
+import com.instinct.bubble.PickPhotosActivity
 import com.instinct.bubble.R
 import com.instinct.bubble.chat.ChatStore
+import com.instinct.bubble.chat.ContextDraft
+import com.instinct.bubble.chat.ContextItem
+import com.instinct.bubble.instinct.HttpInstinctClient
 import com.instinct.bubble.instinct.InstinctClients
 import com.instinct.bubble.instinct.InstinctConfig
 import com.instinct.bubble.instinct.InstinctReply
@@ -57,6 +58,7 @@ import com.instinct.bubble.instinct.InstinctTurn
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
+import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
 /**
@@ -65,7 +67,7 @@ import kotlin.math.roundToInt
  *  - Runs as a foreground service (microphone type) so Android keeps it alive behind other apps.
  *  - Draws a small draggable window using the "Display over other apps" permission.
  *  - TAP  -> opens [ChatPanel] with the keyboard up.
- *  - HOLD -> records a voice note; release sends it, dragging far away cancels.
+ *  - HOLD -> records a voice note; release stages it in relay mode, dragging far away cancels.
  *  - DRAG -> moves the bubble; it snaps to the nearest screen edge.
  *
  * It talks to Instinct only through [InstinctClients] and keeps history in [ChatStore].
@@ -74,6 +76,7 @@ class BubbleService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.instinct.bubble.action.STOP"
+        const val ACTION_SHOW_DRAFT = "com.instinct.bubble.action.SHOW_DRAFT"
 
         private const val CHANNEL_ID = "instinct_bubble"
         private const val NOTIF_ID = 1001
@@ -82,12 +85,14 @@ class BubbleService : Service() {
         private const val BUBBLE_PATH_VIEWPORT = 56f
         private const val EDGE_MARGIN_DP = 2
         private const val HOLD_MS = 350L
-        private const val MIN_RECORDING_MS = 600L
         private const val MAX_RECORDING_MS = 120_000L
         private const val CANCEL_DISTANCE_DP = 110
 
         private const val KEY_X = "bubble_x"
         private const val KEY_Y = "bubble_y"
+
+        private var activeRef: WeakReference<BubbleService>? = null
+        internal val active: BubbleService? get() = activeRef?.get()
 
         @Volatile
         var isRunning = false
@@ -107,6 +112,12 @@ class BubbleService : Service() {
     private var badge: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var bubbleAttached = false
+    private var dropTarget: BubbleDropTarget? = null
+    private var pinchDrop: PinchDropOverlay? = null
+
+    internal val canPinchDrop: Boolean
+        get() = bubbleAttached && bubbleRoot?.visibility == View.VISIBLE &&
+            recorder == null && panel?.isShowing != true && pinchDrop == null
 
     // "Release to send" chip shown above the bubble while recording
     private var hintView: TextView? = null
@@ -125,6 +136,7 @@ class BubbleService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         themed = ContextThemeWrapper(this, R.style.Theme_InstinctOverlay)
         isRunning = true
+        activeRef = WeakReference(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -148,7 +160,11 @@ class BubbleService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (bubbleRoot == null) showBubble()
+        val starting = bubbleRoot == null
+        if (starting) showBubble()
+        if (ContextDraft.items.isNotEmpty() && (starting || intent?.action == ACTION_SHOW_DRAFT)) {
+            bubbleRoot?.post { openPanel(showKeyboard = false) }
+        }
         return START_STICKY
     }
 
@@ -158,6 +174,8 @@ class BubbleService : Service() {
         main.post {
             val lp = bubbleParams
             if (lp != null && bubbleAttached) {
+                dropTarget?.restore()
+                cancelPinchDrop()
                 clampToArea(lp)
                 updateBubble()
                 snapToEdge()
@@ -173,6 +191,8 @@ class BubbleService : Service() {
         pulseAnimator?.cancel()
         panel?.dispose()
         panel = null
+        cancelPinchDrop()
+        if (active === this) activeRef = null
         hideHint()
         val root = bubbleRoot
         if (root != null && bubbleAttached) {
@@ -231,6 +251,18 @@ class BubbleService : Service() {
 
         view.setOnClickListener { openPanel(showKeyboard = true) }
         view.setOnTouchListener(BubbleTouchListener())
+        val target = BubbleDropTarget(
+            root = view,
+            core = checkNotNull(bubbleCore),
+            params = lp,
+            area = ::usableArea,
+            updateWindow = ::updateBubble,
+            canStart = { recorder == null && panel?.isShowing != true },
+            onExpanded = { snapAnimator?.cancel() },
+            onReceived = ::receiveContext
+        )
+        dropTarget = target
+        view.setOnDragListener(target)
         wm.addView(view, lp)
         bubbleAttached = true
     }
@@ -396,6 +428,11 @@ class BubbleService : Service() {
             val r = recorder ?: return
             val elapsed = r.elapsedMs()
             timerText?.text = formatDuration(elapsed)
+            if (elapsed >= VoiceRecorder.MIN_RECORDING_MS &&
+                hintView?.text == getString(R.string.hint_keep_recording)
+            ) {
+                showRecordingUi(cancelling = false)
+            }
             if (elapsed >= MAX_RECORDING_MS) {
                 finishRecording(cancel = false)
                 return
@@ -405,15 +442,16 @@ class BubbleService : Service() {
     }
 
     private fun beginRecording() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            toast(R.string.toast_need_mic)
-            return
+        if (recorder != null || panel?.isShowing == true) return
+        val r = VoiceRecorder(this) { failure ->
+            recorder = null
+            main.removeCallbacks(ticker)
+            resetBubbleUi()
+            toast(failure.message)
         }
-        val r = VoiceRecorder(this)
-        if (!r.start()) {
-            toast(R.string.toast_mic_busy)
+        val failure = r.start()
+        if (failure != null) {
+            toast(failure.message)
             return
         }
         recorder = r
@@ -435,14 +473,9 @@ class BubbleService : Service() {
             toast(R.string.toast_cancelled)
             return
         }
-        val rec = r.stop()
-        when {
-            rec == null -> toast(R.string.toast_record_failed)
-            rec.durationMs < MIN_RECORDING_MS -> {
-                rec.file.delete()
-                toast(R.string.toast_hold_longer)
-            }
-            else -> sendVoice(rec)
+        when (val result = r.stop()) {
+            is VoiceRecordingResult.Failed -> toast(result.reason.message)
+            is VoiceRecordingResult.Saved -> sendVoice(result.recording)
         }
     }
 
@@ -452,7 +485,13 @@ class BubbleService : Service() {
         )
         logo?.visibility = View.GONE
         timerText?.visibility = View.VISIBLE
-        showHint(getString(if (cancelling) R.string.hint_release_cancel else R.string.hint_release_send))
+        val hint = when {
+            cancelling -> R.string.hint_release_cancel
+            (recorder?.elapsedMs() ?: 0L) < VoiceRecorder.MIN_RECORDING_MS -> R.string.hint_keep_recording
+            ContextDraft.items.isNotEmpty() || InstinctConfig.load(this).usesOpenAiRelay -> R.string.hint_release_draft
+            else -> R.string.hint_release_send
+        }
+        showHint(getString(hint))
     }
 
     private fun resetBubbleUi() {
@@ -553,6 +592,9 @@ class BubbleService : Service() {
                 bubbleRoot?.visibility = View.INVISIBLE
             },
             onSend = ::sendText,
+            onPickPhotos = {
+                startActivity(Intent(this, PickPhotosActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
             onClosed = { bubbleRoot?.visibility = View.VISIBLE }
         ).also { panel = it }
         p.show(showKeyboard)
@@ -565,16 +607,116 @@ class BubbleService : Service() {
         return PointF(location[0] + bubble.width / 2f, location[1] + bubble.height / 2f)
     }
 
-    private fun sendText(text: String) {
+    internal fun discardComposer() {
+        panel?.dispose()
+        panel = null
+    }
+
+    internal fun bubbleTouchBounds(): Rect? = bubbleRoot?.takeIf { it.isShown }?.let { root ->
+        val location = IntArray(2)
+        root.getLocationOnScreen(location)
+        Rect(location[0], location[1], location[0] + root.width, location[1] + root.height)
+    }
+
+    internal fun beginPinchDrop(text: String, x: Float, y: Float): Boolean {
+        if (!canPinchDrop) return false
+        snapAnimator?.cancel()
+        val preview = PinchDropOverlay(themed, wm, bubbleCenterOnScreen(), usableArea(), text)
+        return try {
+            preview.show(x, y)
+            pinchDrop = preview
+            bubbleRoot?.visibility = View.INVISIBLE
+            true
+        } catch (_: WindowManager.BadTokenException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    internal fun movePinchDrop(x: Float, y: Float) {
+        pinchDrop?.move(x, y)
+    }
+
+    internal fun releasePinchDrop() {
+        val preview = pinchDrop ?: return
+        preview.release { accepted ->
+            if (pinchDrop === preview) {
+                cancelPinchDrop()
+                if (accepted) receiveContext(listOf(ContextItem.Text(preview.text)), skipped = false)
+            }
+        }
+    }
+
+    internal fun cancelPinchDrop() {
+        val preview = pinchDrop ?: return
+        pinchDrop = null
+        preview.remove()
+        if (panel?.isShowing != true) bubbleRoot?.visibility = View.VISIBLE
+    }
+
+    internal fun receiveContext(items: List<ContextItem>, skipped: Boolean) {
+        if (!isRunning) {
+            items.filterIsInstance<ContextItem.Media>().forEach { it.file.delete() }
+            return
+        }
+        val added = ContextDraft.add(items)
+        if (added == 0) toast(R.string.context_import_failed)
+        else {
+            if (skipped || added < items.size) toast(R.string.context_import_partial)
+            bubbleRoot?.post { openPanel(showKeyboard = false) }
+        }
+    }
+
+    private fun sendText(text: String, onContextDelivered: () -> Unit) {
         val history = ChatStore.messages.takeLast(12)
             .filter { it.voiceMs == 0L && !it.isError && it.text.isNotBlank() }
             .map { InstinctTurn(fromUser = it.fromUser, text = it.text.take(4000)) }
-        ChatStore.add(ChatStore.Message(fromUser = true, text = text))
+        val items = ContextDraft.items
+        if (ChatStore.typing || ContextDraft.sending) return
+        val config = InstinctConfig.load(this)
+        if (items.isEmpty()) {
+            if (text.isBlank()) return
+            ChatStore.requestStarted()
+            InstinctClients.create(this).sendText(text, history) { result ->
+                if (active === this && result.isSuccess) {
+                    ChatStore.add(ChatStore.Message(fromUser = true, text = text))
+                    onContextDelivered()
+                }
+                handleReply(result)
+            }
+            return
+        }
+
+        if (!config.usesOpenAiRelay) {
+            toast(R.string.context_requires_relay)
+            return
+        }
+        ContextDraft.sending = true
         ChatStore.requestStarted()
-        InstinctClients.create(this).sendText(text, history) { result -> handleReply(result) }
+        HttpInstinctClient(config).sendContext(text, history, items) { result ->
+            if (result.isSuccess && active === this) {
+                val summary = items.map {
+                    when (it) {
+                        is ContextItem.Text -> it.value
+                        is ContextItem.Media -> getString(if (it.isImage) R.string.context_image else R.string.context_audio)
+                    }
+                }
+                ChatStore.add(ChatStore.Message(fromUser = true, text = (listOf(text) + summary)
+                    .filter(String::isNotBlank).joinToString("\n")))
+                onContextDelivered()
+            }
+            if (result.isSuccess || active == null) items.forEach(ContextDraft::remove)
+            ContextDraft.sending = false
+            handleReply(result)
+        }
     }
 
     private fun sendVoice(rec: Recording) {
+        if (ContextDraft.items.isNotEmpty() || InstinctConfig.load(this).usesOpenAiRelay) {
+            receiveContext(listOf(ContextItem.Media(rec.file, "audio/mp4", "m4a")), skipped = false)
+            return
+        }
         ChatStore.add(ChatStore.Message(fromUser = true, text = "", voiceMs = rec.durationMs))
         ChatStore.requestStarted()
         openPanel(showKeyboard = false) // "the chat appears" right after you let go
@@ -585,8 +727,8 @@ class BubbleService : Service() {
     }
 
     private fun handleReply(result: Result<InstinctReply>) {
-        if (!isRunning) return
         ChatStore.requestFinished()
+        if (active !== this) return
         result.fold(
             onSuccess = { reply ->
                 ChatStore.add(ChatStore.Message(fromUser = false, text = reply.text))

@@ -66,7 +66,7 @@ Set it up beforehand: bubble started, **Demo mode left on** (no internet needed)
 
 ---
 
-## 3. Use OpenAI in the Android emulator
+## 3. Use OpenAI on Android
 
 The popup can send text to a relay running on your Mac. Put your OpenAI API key
 in the project's Git-ignored `.env` file as `OPENAI_API_KEY=...`. You can also
@@ -75,13 +75,47 @@ set `OPENAI_MODEL` there. The default is `gpt-5.4-mini`.
 From the project folder, start the relay with `python3 tools/openai_relay.py`.
 On the emulator's setup screen, switch off **Use mock replies** and set **Base URL**
 to `http://10.0.2.2:8788`. The relay reads the key from your Mac when you send
-a message. The custom server key field is for other backends.
+a message. The custom server key field is for other backends. On a phone use
+`adb -d reverse tcp:8788 tcp:8788` while connected over USB, then set the app
+to `http://127.0.0.1:8788`.
 
 Tap the bubble and ask “Where should I apply for a job?” Then ask “How should I
 apply?” The popup recommends Instinct and follows up with the plan to find a
 user problem, build a working prototype, and message the founder on X (Twitter).
 With an empty key, replies for that walkthrough are labeled **Preview**.
-Voice notes stay in mock mode when this relay is selected.
+In OpenAI relay mode, hold the bubble until the recording timer appears and
+keep holding while you speak. Release to add the note to the draft. Drag
+away before releasing to cancel. Review or remove it before tapping **Send**.
+The composer microphone also adds a recording to the draft.
+
+### Share context into a draft
+
+Start the floating bubble, then drag text, an image, or an audio clip from an
+Android app that starts a cross-app drag. The bubble expands into a drop target.
+For files with Android read grants, you can also use **Drop files here or pick
+photos** in Instinct’s setup screen while both apps are visible in split screen.
+In WhatsApp’s image viewer, use **Share** and choose **Instinct Bubble (demo)**
+when the viewer does not expose a native drag. The **Add photos** button opens
+Android’s photo picker for saved photos. A draft holds up to five items.
+
+Review or remove the attached items, optionally add a message or record a voice
+note, and tap **Send**. The OpenAI relay reads shared images and transcribes voice
+notes after Send. The Android app holds the draft in memory and keeps local
+copies of attached media in its private cache while you review. **Clear Instinct
+chat and draft** in setup removes the local conversation and pending files.
+
+### Experimental WhatsApp pinch
+
+On Android 13 or later, start the bubble and use **Set up WhatsApp pinch** to
+enable the Instinct service in Android Accessibility settings. Put two fingers
+on a visible WhatsApp message line at about the same time, hold until the drop
+box appears, then guide the text toward the box and release. Review the line
+above the Instinct conversation before tapping **Send**.
+
+The service reads a selected visible text line through Android Accessibility.
+The keyboard and the rest of the conversation receive ordinary Android touches.
+Close the keyboard before pinching. Images and audio need Android Share or a
+native drag that grants file access.
 
 ### Test a custom Instinct server (Live mode)
 
@@ -91,10 +125,14 @@ On the Mac:
 
 ```
 python3 tools/mock_instinct_server.py
-ipconfig getifaddr en0        # prints the Mac's Wi-Fi address, e.g. 192.168.1.23
+adb -d reverse tcp:8787 tcp:8787
 ```
 
-In the app: switch **off** "Use mock replies", set **Base URL** to `http://192.168.1.23:8787`, leave API key empty. Send a text and a voice note. Received voice notes are saved in `tools/received/`; play one to prove the audio arrives intact. Phone and Mac must be on the same Wi-Fi.
+Turn off **Use mock replies** and set **Base URL** to `http://127.0.0.1:8787`
+on a USB-connected phone or `http://10.0.2.2:8787` in the emulator. Leave the
+API key blank for the local mock server. Use synthetic audio because this
+developer server saves received clips under `tools/received/`. Custom remote
+servers require HTTPS.
 
 To test the key header: `INSTINCT_API_KEY=secret python3 tools/mock_instinct_server.py`, then paste `secret` into the API key field.
 
@@ -115,7 +153,7 @@ To test the key header: `INSTINCT_API_KEY=secret python3 tools/mock_instinct_ser
 | Action | Request | Response |
 |--------|---------|----------|
 | Send text | `POST {base}/v1/messages`, JSON `{"user_id","message"}` | JSON `{"reply": "..."}` (also accepts `response`, `message`, `text`, `answer`, or a plain-text body) |
-| Send voice | `POST {base}/v1/voice`, multipart: `user_id`, `duration_ms`, `audio` (`voice.m4a`, `audio/mp4`, AAC mono 16 kHz) | same |
+| Send voice | `POST {base}/v1/voice`, multipart: `user_id`, `duration_ms`, `audio` (`voice.m4a`, `audio/mp4`, AAC mono at the device-supported sample rate) | same |
 | Auth | `Authorization: Bearer <key>` when a key is set | `401` on failure |
 
 ### Lifting the bubble into their app
@@ -133,7 +171,10 @@ To test the key header: `INSTINCT_API_KEY=secret python3 tools/mock_instinct_ser
 - Chat history is kept in memory only (lost when the app process dies).
 - No streaming replies, retries, offline queue, read receipts, or voice playback inside the chat.
 - No accessibility (TalkBack) work beyond content descriptions; no tablet or foldable layout testing; light theme only.
-- `usesCleartextTraffic` is on so the demo can reach `http://` test servers. Remove it for production.
+- Cleartext HTTP is limited to the local development addresses. A distributable
+  build needs an authenticated backend and a release signing process.
+- Run the relay regression checks from the project directory with
+  `python3 -m unittest discover -s tools -p 'test_*.py'`.
 - Nothing here hides the bubble over full-screen video or games.
 
 ---

@@ -2,9 +2,11 @@ package com.instinct.bubble.instinct
 
 import android.os.Handler
 import android.os.Looper
+import com.instinct.bubble.chat.ContextItem
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -36,9 +38,10 @@ class HttpInstinctClient(private val config: InstinctConfig) : InstinctClient {
     private val main = Handler(Looper.getMainLooper())
 
     private val http = OkHttpClient.Builder()
+        .followRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(if (config.usesOpenAiRelay) 180 else 60, TimeUnit.SECONDS)
         .build()
 
     override fun sendText(
@@ -50,21 +53,47 @@ class HttpInstinctClient(private val config: InstinctConfig) : InstinctClient {
             .put("user_id", config.userId)
             .put("message", text)
         if (config.usesOpenAiRelay) {
-            json.put("history", JSONArray().apply {
-                for (turn in history) {
-                    put(JSONObject()
-                        .put("role", if (turn.fromUser) "user" else "assistant")
-                        .put("content", turn.text))
-                }
-            })
+            json.put("history", encodeHistory(history))
         }
         val body = json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         execute(InstinctDefaults.TEXT_PATH, callback) { it.post(body) }
     }
 
+    internal fun sendContext(
+        text: String,
+        history: List<InstinctTurn>,
+        items: List<ContextItem>,
+        callback: (Result<InstinctReply>) -> Unit
+    ) {
+        require(config.usesOpenAiRelay)
+        val metadata = JSONObject()
+            .put("message", text)
+            .put("history", encodeHistory(history))
+            .put("shared_text", JSONArray(items.filterIsInstance<ContextItem.Text>().map { it.value }))
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("metadata", metadata.toString())
+        for (item in items.filterIsInstance<ContextItem.Media>()) {
+            body.addFormDataPart(
+                "attachment",
+                "context.${item.extension}",
+                item.file.asRequestBody(item.mimeType.toMediaType())
+            )
+        }
+        execute("/v1/context", callback) { it.post(body.build()) }
+    }
+
+    private fun encodeHistory(history: List<InstinctTurn>): JSONArray = JSONArray().apply {
+        for (turn in history) {
+            put(JSONObject()
+                .put("role", if (turn.fromUser) "user" else "assistant")
+                .put("content", turn.text))
+        }
+    }
+
     override fun sendVoice(file: File, durationMs: Long, callback: (Result<InstinctReply>) -> Unit) {
         if (config.usesOpenAiRelay) {
-            MockInstinctClient().sendVoice(file, durationMs, callback)
+            sendContext("", emptyList(), listOf(ContextItem.Media(file, "audio/mp4", "m4a")), callback)
             return
         }
         val body = MultipartBody.Builder()
@@ -81,8 +110,17 @@ class HttpInstinctClient(private val config: InstinctConfig) : InstinctClient {
         callback: (Result<InstinctReply>) -> Unit,
         configure: (Request.Builder) -> Request.Builder
     ) {
+        val endpoint = (config.baseUrl.trim().trimEnd('/') + path).toHttpUrlOrNull()
+        if (endpoint == null || endpoint.username.isNotEmpty() || endpoint.password.isNotEmpty()) {
+            main.post { callback(Result.failure(IOException("Check the Base URL in the setup screen"))) }
+            return
+        }
+        if (!endpoint.isHttps && endpoint.host !in setOf("127.0.0.1", "10.0.2.2")) {
+            main.post { callback(Result.failure(IOException("Use HTTPS for a remote server"))) }
+            return
+        }
         val request: Request = try {
-            val builder = Request.Builder().url(config.baseUrl.trim().trimEnd('/') + path)
+            val builder = Request.Builder().url(endpoint)
             if (!config.usesOpenAiRelay && config.apiKey.isNotBlank()) {
                 builder.header("Authorization", "Bearer ${config.apiKey.trim()}")
             }
@@ -109,11 +147,12 @@ class HttpInstinctClient(private val config: InstinctConfig) : InstinctClient {
                         val bodyText = r.body?.string().orEmpty()
                         if (!r.isSuccessful) {
                             val detail = if (config.usesOpenAiRelay) {
-                                JSONObject(bodyText).optString("error").takeIf { it.isNotBlank() }
+                                runCatching { JSONObject(bodyText).optString("error") }
+                                    .getOrNull()?.takeIf { it.isNotBlank() }
                             } else {
                                 null
                             }
-                            throw IOException(detail ?: "HTTP ${r.code} ${bodyText.take(120)}".trim())
+                            throw IOException(detail?.take(180) ?: "Server returned HTTP ${r.code}")
                         }
                         InstinctReply(parseReply(bodyText))
                     }

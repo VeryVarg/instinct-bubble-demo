@@ -33,22 +33,57 @@
     <string name="cd_send">Send</string>
     <string name="panel_title">Instinct</string>
     <string name="panel_input_hint">Message Instinct…</string>
-    <string name="panel_empty">Type below, or close this and hold the bubble to send a voice note.</string>
+    <string name="panel_empty">Type below, or hold the bubble to record a voice note.</string>
     <string name="panel_typing">Instinct is typing…</string>
     <string name="status_demo">Demo mode · mock replies</string>
-    <string name="status_openai_relay">OpenAI relay · text chat</string>
+    <string name="status_openai_relay">OpenAI relay</string>
     <string name="status_live">Live · %1$s</string>
     <string name="voice_note_label">Voice note · %1$s</string>
     <string name="err_prefix">Couldn\'t reach Instinct: %1$s</string>
     <string name="hint_release_send">Release to send · drag away to cancel</string>
+    <string name="hint_keep_recording">Keep holding while you speak · drag away to cancel</string>
+    <string name="hint_release_draft">Release to add voice note · drag away to cancel</string>
     <string name="hint_release_cancel">Release to cancel</string>
+
+    <string name="pinch_service_label">Instinct WhatsApp pinch (experimental)</string>
+    <string name="pinch_service_description">Recognize a two-finger gesture on visible WhatsApp message text while the Instinct bubble runs. Selected text is added to a draft. Tap Send to process the draft.</string>
+    <string name="pinch_setup">Set up WhatsApp pinch</string>
+    <string name="pinch_disclosure">Accessibility lets Instinct recognize a two-finger gesture on visible WhatsApp message text. Instinct stages the selected line on this device. Tapping Send can send the draft and recent Instinct messages to the configured relay. You can turn off the service in Android Accessibility settings.</string>
+    <string name="pinch_open_settings">Open Accessibility settings</string>
+    <string name="pinch_drop_target">Drop into Instinct</string>
+    <string name="pinch_move_near">Move text near this box</string>
+    <string name="pinch_release">Release to add</string>
+    <plurals name="context_draft_count">
+        <item quantity="one">Context draft · %d item</item>
+        <item quantity="other">Context draft · %d items</item>
+    </plurals>
+    <string name="context_drop">Drop into Instinct</string>
+    <string name="context_drop_or_pick">Drop files here or pick photos</string>
+    <string name="context_add_photos">Add photos</string>
+    <string name="context_clear_session">Clear Instinct chat and draft</string>
+    <string name="context_clear_session_message">Remove the local conversation, composer text, and pending attachments?</string>
+    <string name="context_clear">Clear</string>
+    <string name="context_wait_to_clear">Wait for the current request to finish.</string>
+    <string name="context_drop_hint">Review before sending</string>
+    <string name="context_compose_hint">Add a note (optional)</string>
+    <string name="context_import_failed">Couldn’t attach this item. Try sharing it to Instinct.</string>
+    <string name="context_import_partial">Some items were unsupported or too large.</string>
+    <string name="context_image">Image</string>
+    <string name="context_audio">Voice note</string>
+    <string name="context_remove">Remove attachment</string>
+    <string name="context_record">Record a voice note</string>
+    <string name="context_stop_recording">Stop recording</string>
+    <string name="context_recording">Recording… tap the microphone to finish</string>
+    <string name="context_requires_relay">Select the OpenAI relay to send shared context.</string>
 
     <!-- Toasts -->
     <string name="toast_need_mic">Open the Instinct Bubble app and grant the microphone permission.</string>
-    <string name="toast_mic_busy">Couldn\'t start recording. Is another app using the mic?</string>
+    <string name="toast_mic_busy">Couldn’t start the microphone. Close other recorders or calls and try again.</string>
+    <string name="toast_mic_muted">Mic access is off. Turn on Microphone access in Android Quick Settings.</string>
+    <string name="toast_mic_silenced">Android blocked microphone input. Check Mic access and close other recorders or calls.</string>
     <string name="toast_cancelled">Voice note cancelled</string>
-    <string name="toast_hold_longer">Hold a little longer to record</string>
-    <string name="toast_record_failed">Recording failed</string>
+    <string name="toast_hold_longer">The recording was too short. Record for at least a second.</string>
+    <string name="toast_record_failed">Couldn’t save the voice note. Start a new recording and try again.</string>
 
     <!-- Notification -->
     <string name="notif_title">Instinct bubble is on</string>

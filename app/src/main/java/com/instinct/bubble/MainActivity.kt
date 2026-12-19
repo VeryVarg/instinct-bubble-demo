@@ -1,30 +1,57 @@
 package com.instinct.bubble
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.DragAndDropPermissions
+import android.view.DragEvent
+import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.EditText
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import com.instinct.bubble.bubble.BubbleService
+import com.instinct.bubble.bubble.PinchAccessibilityService
+import com.instinct.bubble.chat.ChatStore
+import com.instinct.bubble.chat.ContextDraft
+import com.instinct.bubble.chat.ContextImporter
+import com.instinct.bubble.chat.IncomingContext
 import com.instinct.bubble.instinct.InstinctConfig
 import com.instinct.bubble.instinct.InstinctDefaults
+import java.lang.ref.WeakReference
 
 /**
  * Setup screen: grant the three permissions, start/stop the bubble, and point the demo at Instinct.
  * In the real Instinct app this becomes a "Floating bubble" row in Settings.
  */
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private var dropPermissionHost = WeakReference<MainActivity>(null)
+
+        internal fun requestDropPermissions(event: DragEvent): DragAndDropPermissions? =
+            dropPermissionHost.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+                ?.requestDragAndDropPermissions(event)
+    }
+
+    private val keepDropReceiver = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (!moveTaskToBack(true)) finish()
+        }
+    }
 
     private val micLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -48,14 +75,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnOverlay: Button
     private lateinit var btnNotif: Button
     private lateinit var btnToggle: Button
-    private lateinit var switchMock: Switch
+    private lateinit var switchMock: SwitchCompat
     private lateinit var etUrl: EditText
     private lateinit var etKey: EditText
     private lateinit var etUser: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        dropPermissionHost = WeakReference(this)
         setContentView(R.layout.activity_main)
+        onBackPressedDispatcher.addCallback(this, keepDropReceiver)
 
         tvMic = findViewById(R.id.tvMic)
         tvOverlay = findViewById(R.id.tvOverlay)
@@ -85,6 +114,45 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
         btnToggle.setOnClickListener { toggleBubble() }
+        findViewById<View>(R.id.clearSession).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.context_clear_session)
+                .setMessage(R.string.context_clear_session_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.context_clear, null)
+                .show().also { dialog ->
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        if (ChatStore.typing || ContextDraft.sending) {
+                            Toast.makeText(this, R.string.context_wait_to_clear, Toast.LENGTH_SHORT).show()
+                        } else {
+                            BubbleService.active?.discardComposer()
+                            ContextDraft.clear()
+                            ChatStore.clear()
+                            dialog.dismiss()
+                        }
+                    }
+                }
+        }
+        findViewById<View>(R.id.contextDrop).apply {
+            setOnClickListener { startActivity(Intent(this@MainActivity, PickPhotosActivity::class.java)) }
+            setOnDragListener { target, event ->
+                when (event.action) {
+                    DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.let(IncomingContext::accepts) == true
+                    DragEvent.ACTION_DRAG_ENTERED -> true.also { target.alpha = 0.65f }
+                    DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> true.also { target.alpha = 1f }
+                    DragEvent.ACTION_DROP -> ContextImporter.copyDrop(
+                        this@MainActivity, event, { requestDragAndDropPermissions(event) }
+                    ) { items, skipped -> stageImported(items, skipped) }
+                    else -> true
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            findViewById<Button>(R.id.btnPinchSettings).apply {
+                visibility = View.VISIBLE
+                setOnClickListener { openPinchSettings() }
+            }
+        }
 
         // Fill the connection fields first, then attach listeners so loading doesn't trigger a save.
         val config = InstinctConfig.load(this)
@@ -109,6 +177,32 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
+    }
+
+    override fun onDestroy() {
+        if (dropPermissionHost.get() === this) dropPermissionHost.clear()
+        super.onDestroy()
+    }
+
+    private fun openPinchSettings() {
+        val settings = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        val manager = getSystemService(AccessibilityManager::class.java)
+        val enabled = manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .any {
+                val info = it.resolveInfo.serviceInfo
+                info.packageName == packageName && info.name == PinchAccessibilityService::class.java.name
+            }
+        if (enabled) {
+            startActivity(settings)
+            return
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.pinch_setup)
+            .setMessage(R.string.pinch_disclosure)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.pinch_open_settings) { _, _ -> startActivity(settings) }
+            .show()
     }
 
     private fun saveConfig() {
@@ -159,6 +253,7 @@ class MainActivity : AppCompatActivity() {
         val overlay = hasOverlay()
         val notif = hasNotif()
         val running = BubbleService.isRunning
+        keepDropReceiver.isEnabled = running
 
         tvMic.text = mark(mic) + getString(R.string.step_mic)
         tvOverlay.text = mark(overlay) + getString(R.string.step_overlay)

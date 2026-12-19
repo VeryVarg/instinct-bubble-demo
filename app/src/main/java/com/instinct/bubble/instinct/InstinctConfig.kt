@@ -11,9 +11,13 @@ import android.content.SharedPreferences
  */
 object InstinctDefaults {
     const val OPENAI_RELAY_URL = "http://10.0.2.2:8788"
+    private const val USB_RELAY_URL = "http://127.0.0.1:8788"
     const val BASE_URL = OPENAI_RELAY_URL
 
-    fun isOpenAiRelay(url: String): Boolean = url.trim().trimEnd('/') == OPENAI_RELAY_URL
+    fun isOpenAiRelay(url: String): Boolean = when (url.trim().trimEnd('/')) {
+        OPENAI_RELAY_URL, USB_RELAY_URL -> true
+        else -> false
+    }
 
     /** TODO: leave empty until you have a key. Sent as "Authorization: Bearer <key>" when not blank. */
     const val API_KEY = ""

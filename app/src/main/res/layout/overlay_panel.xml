@@ -74,6 +74,35 @@
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
+        <LinearLayout
+            android:id="@+id/contextTray"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/contextHeading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/contextItems"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+        </LinearLayout>
+
         <ScrollView
             android:id="@+id/scroll"
             android:layout_width="match_parent"
@@ -91,6 +120,15 @@
                 android:orientation="vertical" />
         </ScrollView>
 
+        <TextView
+            android:id="@+id/contextRecording"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/context_recording"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -99,6 +137,14 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingEnd="4dp">
+
+            <ImageButton
+                android:id="@+id/addPhotos"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/context_add_photos"
+                android:src="@drawable/ic_context_add" />
 
             <EditText
                 android:id="@+id/input"
@@ -116,6 +162,14 @@
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_secondary"
                 android:textSize="15sp" />
+
+            <ImageButton
+                android:id="@+id/recordContext"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/context_record"
+                android:src="@drawable/ic_context_mic" />
 
             <ImageButton
                 android:id="@+id/send"

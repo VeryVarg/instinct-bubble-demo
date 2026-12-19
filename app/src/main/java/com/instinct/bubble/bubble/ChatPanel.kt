@@ -2,10 +2,12 @@ package com.instinct.bubble.bubble
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Typeface
 import android.net.Uri
+import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -17,12 +19,16 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.view.doOnPreDraw
 import com.instinct.bubble.R
 import com.instinct.bubble.chat.ChatStore
+import com.instinct.bubble.chat.ContextDraft
+import com.instinct.bubble.chat.ContextItem
 import com.instinct.bubble.instinct.InstinctConfig
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -33,7 +39,8 @@ class ChatPanel(
     private val windowManager: WindowManager,
     private val bubbleCenter: () -> PointF,
     private val onOpening: () -> Unit,
-    private val onSend: (String) -> Unit,
+    private val onSend: (String, () -> Unit) -> Unit,
+    private val onPickPhotos: () -> Unit,
     private val onClosed: () -> Unit
 ) {
     private var sheet: Sheet? = null
@@ -55,6 +62,14 @@ class ChatPanel(
         }
         view.findViewById<View>(R.id.close).setOnClickListener { hide() }
         opening.send.setOnClickListener { submit(opening) }
+        opening.record.setOnClickListener {
+            if (!opening.isRecording) opening.root.windowInsetsController?.hide(WindowInsets.Type.ime())
+            opening.toggleRecording()
+        }
+        opening.addPhotos.setOnClickListener {
+            dispose()
+            onPickPhotos()
+        }
         opening.expand.setOnClickListener { opening.toggleExpanded() }
         opening.input.apply {
             setText(draft)
@@ -97,7 +112,9 @@ class ChatPanel(
         }
         sheet = opening
         ChatStore.onChanged = { render(opening) }
+        ContextDraft.onChanged = { renderDraft(opening) }
         render(opening)
+        renderDraft(opening)
 
         view.doOnPreDraw {
             if (sheet === opening && !closing) {
@@ -116,6 +133,7 @@ class ChatPanel(
         val open = sheet ?: return
         if (closing) return
         closing = true
+        open.finishRecording()
         open.sizeAnimation?.cancel()
         open.root.windowInsetsController?.hide(WindowInsets.Type.ime())
         open.motion.close(::dispose)
@@ -127,6 +145,8 @@ class ChatPanel(
         closing = false
         draft = open.input.text.toString()
         ChatStore.onChanged = null
+        ContextDraft.onChanged = null
+        open.cancelRecording()
         open.sizeAnimation?.cancel()
         open.motion.cancel()
         open.root.windowInsetsController?.hide(WindowInsets.Type.ime())
@@ -141,15 +161,82 @@ class ChatPanel(
     private fun submit(open: Sheet) {
         if (closing || !open.send.isEnabled) return
         val text = open.input.text.toString().trim()
-        if (text.isEmpty()) return
-        open.input.setText("")
-        onSend(text)
+        if (text.isEmpty() && ContextDraft.items.isEmpty()) return
+        onSend(text) {
+            if (draft.trim() == text) draft = ""
+            sheet?.input?.let { if (it.text.toString().trim() == text) it.setText("") }
+        }
+    }
+
+    private fun updateActions(open: Sheet) {
+        open.send.isEnabled = !open.isRecording && !ContextDraft.sending && !ChatStore.typing
+        open.send.alpha = if (open.send.isEnabled) 1f else 0.5f
+        open.addPhotos.isEnabled = !ContextDraft.sending && !open.isRecording
+        open.record.isEnabled = !ContextDraft.sending
+        open.record.imageTintList = ColorStateList.valueOf(
+            context.getColor(if (open.isRecording) R.color.rec_red else R.color.text_primary)
+        )
+        open.record.contentDescription = context.getString(
+            if (open.isRecording) R.string.context_stop_recording else R.string.context_record
+        )
+        open.recordingStatus.visibility = if (open.isRecording) View.VISIBLE else View.GONE
+    }
+
+    private fun renderDraft(open: Sheet) {
+        val items = ContextDraft.items
+        open.input.setHint(if (items.isEmpty()) R.string.panel_input_hint else R.string.context_compose_hint)
+        open.attachmentTray.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        open.attachmentHeading.text = context.resources.getQuantityString(
+            R.plurals.context_draft_count, items.size, items.size
+        )
+        open.attachments.removeAllViews()
+        for (item in items) {
+            val chip = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(9), 0, 0, 0)
+                setBackgroundResource(R.drawable.bg_input)
+                layoutParams = LinearLayout.LayoutParams(-2, dp(48)).apply {
+                    marginEnd = dp(8)
+                }
+            }
+            if (item is ContextItem.Media && item.isImage) {
+                chip.addView(ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    setImageBitmap(BitmapFactory.decodeFile(
+                        item.file.path,
+                        BitmapFactory.Options().apply { inSampleSize = 6 }
+                    ))
+                }, dp(30), dp(30))
+            }
+            chip.addView(TextView(context).apply {
+                text = when (item) {
+                    is ContextItem.Text -> item.value.replace('\n', ' ')
+                    is ContextItem.Media -> context.getString(if (item.isImage) R.string.context_image else R.string.context_audio)
+                }
+                maxWidth = dp(if (item is ContextItem.Text) 240 else 150)
+                maxLines = if (item is ContextItem.Text) 2 else 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(context.getColor(R.color.text_primary))
+                setPadding(dp(6), 0, 0, 0)
+            })
+            chip.addView(ImageButton(context).apply {
+                setImageResource(R.drawable.ic_close)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                background = null
+                contentDescription = context.getString(R.string.context_remove)
+                isEnabled = !ContextDraft.sending
+                setOnClickListener { if (!ContextDraft.sending) ContextDraft.remove(item) }
+            }, dp(48), dp(48))
+            open.attachments.addView(chip)
+        }
+        updateActions(open)
     }
 
     private fun render(open: Sheet) {
         val box = open.messages
-        open.send.isEnabled = !open.useOpenAiRelay || !ChatStore.typing
-        open.send.alpha = if (open.send.isEnabled) 1f else 0.5f
+        updateActions(open)
         box.removeAllViews()
 
         if (ChatStore.messages.isEmpty() && !ChatStore.typing) {
@@ -172,6 +259,15 @@ class ChatPanel(
     private inner class Sheet(val root: PanelRoot, val useOpenAiRelay: Boolean) {
         val input: EditText = root.findViewById(R.id.input)
         val send: ImageButton = root.findViewById(R.id.send)
+        val record: ImageButton = root.findViewById(R.id.recordContext)
+        val addPhotos: ImageButton = root.findViewById(R.id.addPhotos)
+        val recordingStatus: View = root.findViewById(R.id.contextRecording)
+        val attachmentTray: View = root.findViewById(R.id.contextTray)
+        val attachmentHeading: TextView = root.findViewById(R.id.contextHeading)
+        val attachments: LinearLayout = root.findViewById(R.id.contextItems)
+        private var recorder: VoiceRecorder? = null
+        private val stopRecording = Runnable { finishRecording() }
+        val isRecording: Boolean get() = recorder != null
         val scroll: ScrollView = root.findViewById(R.id.scroll)
         val messages: LinearLayout = root.findViewById(R.id.messages)
         val status: TextView = root.findViewById(R.id.status)
@@ -192,6 +288,50 @@ class ChatPanel(
         private val initialMetrics = windowManager.currentWindowMetrics
         private var insets = initialMetrics.windowInsets
         private var imeAnimating = false
+
+        fun toggleRecording() {
+            if (recorder != null) {
+                finishRecording()
+                return
+            }
+            val note = VoiceRecorder(context) { failure ->
+                recorder = null
+                root.removeCallbacks(stopRecording)
+                Toast.makeText(context, failure.message, Toast.LENGTH_SHORT).show()
+                updateActions(this)
+            }
+            val failure = note.start()
+            if (failure != null) {
+                Toast.makeText(context, failure.message, Toast.LENGTH_SHORT).show()
+                return
+            }
+            recorder = note
+            root.postDelayed(stopRecording, 120_000L)
+            updateActions(this)
+        }
+
+        fun finishRecording() {
+            val active = recorder ?: return
+            recorder = null
+            root.removeCallbacks(stopRecording)
+            when (val result = active.stop()) {
+                is VoiceRecordingResult.Failed ->
+                    Toast.makeText(context, result.reason.message, Toast.LENGTH_SHORT).show()
+                is VoiceRecordingResult.Saved -> {
+                    val voice = ContextItem.Media(result.recording.file, "audio/mp4", "m4a")
+                    if (ContextDraft.add(listOf(voice)) == 0) {
+                        Toast.makeText(context, R.string.context_import_partial, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            updateActions(this)
+        }
+
+        fun cancelRecording() {
+            root.removeCallbacks(stopRecording)
+            recorder?.cancel()
+            recorder = null
+        }
 
         fun bindInsets() {
             root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
